@@ -335,6 +335,95 @@ namespace qpp{
   // ---------------------------------------------
       
   template <class REAL>
+  class lennard_potential : public pair_potential<REAL>{
+  public:
+
+    int n,m;
+    REAL A,B;
+    
+    using pair_potential<REAL>::atom1;
+    using pair_potential<REAL>::atom2;
+    using pair_potential<REAL>::rmax;
+
+    virtual void e12(REAL r, REAL & E, REAL & D1E, REAL & D2E, bool do_d1e = false, bool do_d2e = false) const
+    {
+      REAL rm = 1./pow(r,m);
+      REAL rn = 1./pow(r,n);
+      E = A*rm-B*rn;
+      if (do_d1e){
+	rm *= -m/r;
+	rn *= -n/r;
+	D1E = A*rm-B*rn;
+      }
+      if (do_d2e){
+	rm *= -(m+1)/r;
+	rn *= -(n+1)/r;
+	D2E = A*rm-B*rn;
+      }
+    }
+
+    lennard_potential(const STRING_EX & _at1, const STRING_EX & _at2, 
+		      REAL _A, REAL _B, int _m, int _n, REAL _rmax)
+    {
+      atom1 = _at1;
+      atom2 = _at2;
+      rmax = _rmax;
+
+      A=_A;
+      B=_B;
+      m=_m;
+      n=_n;
+      /*
+	D /= hatree_to_ev;
+	a *= bohr_to_angs;
+	r0 /= bohr_to_angs;
+	
+	rmax /= bohr_to_angs;
+      */
+    }
+    
+    lennard_potential(ISTREAM &is){ is >> *this; }
+
+    virtual ISTREAM& load(ISTREAM &is)
+    {
+      ISTREAM *ret = &(is >> atom1 >> atom2 >> A >> B >> m >>n>> rmax);
+      
+      // [D] = eV, [a] = A^-1, [r0] = A;
+      //
+      // get atomic units:
+      
+      /*
+	D /= hatree_to_ev;
+	a *= bohr_to_angs;
+	r0 /= bohr_to_angs;
+	
+	rmax /= bohr_to_angs;
+      */
+      
+      return *ret;
+    }
+
+#if defined(PY_EXPORT) || defined(QPPCAD_PY_EXPORT)
+
+    typedef lennard_potential<REAL> SELF;
+    
+    static void py_export(py::module m, const char * pyname) {
+      py::class_<lennard_potential<REAL>, pair_potential<REAL> >(m, pyname)
+	.def(py::init<const STRING_EX &, const STRING_EX &, REAL, REAL, int, int, REAL>())
+	.def_readonly("A", &SELF::A)
+	.def_readonly("B", &SELF::B)
+	.def_readonly("m", &SELF::m)
+	.def_readonly("n", &SELF::n)
+	;
+    }
+
+#endif
+    
+  };
+
+  // ---------------------------------------------
+      
+  template <class REAL>
   class cutcoulomb_potential : public pair_potential<REAL>{
   public:
 

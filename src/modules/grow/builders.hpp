@@ -57,7 +57,7 @@ namespace qpp {
 
   };
 
-  template<class REAL>
+template<class REAL>
   void treat_crowd(geometry<REAL> & geom, int mode) {
 
     if (mode & crowd_ignore)
@@ -66,6 +66,7 @@ namespace qpp {
     bonding_table<REAL> b;
     b.default_distance = *geom.tol_geom;
     neighbours_table<REAL> n(geom,b);
+    n.nparr = globals::ncores;
     n.build();
     std::vector<int> todel(geom.nat(), -1);
     for (int i = 0; i < geom.nat(); i++)
@@ -88,7 +89,8 @@ namespace qpp {
             int j=todel[i];
             for (int k=0; k <xgeom->nfields(); k++)
               if (xgeom->additive(k)) {
-		//std::cout << "added " << i << " to " <<  j << " field "<< k << "\n";
+		if (j==85)
+		  std::cout << "added " << i << " to " <<  j << " field "<< k << "\n";
                   if (xgeom->field_type(k) == type_int)
                     xgeom->template xfield<int>(k,j) += xgeom->template xfield<int>(k,i);
                   else if (xgeom->field_type(k) == type_real)
@@ -101,8 +103,7 @@ namespace qpp {
         geom.erase(i);
 
   }
-
-
+  
   // ----------------------------------------------------------------------------
 
   template<class REALDST, class REALSRC>

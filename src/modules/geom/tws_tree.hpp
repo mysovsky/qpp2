@@ -551,14 +551,18 @@ const uint32_t act_unlock_img        = 1 << 16;
     /// \brief do_action
     /// \param action bitmask for action
     void do_action(const uint32_t action) {
+      std::cout << "do_action tws_tree" << action<< "\n";
       if (action & act_lock) {
 	m_auto_bonding = false;
 	m_auto_build = false;
       }
 
       if (action & act_unlock) {
+	std::cout << "tws_tree act_unlock\n";
 	m_auto_bonding = true;
+	std::cout << "tws_tree act_unlock1\n";
 	m_auto_build = true;
+	std::cout << "tws_tree act_unlock2\n";
       }
 
       if (action & act_lock_img) {
@@ -615,9 +619,13 @@ const uint32_t act_unlock_img        = 1 << 16;
       }
 
       if (action & act_rebuild_tree) {
+	std::cout << "tws_tree rebuild_tree\n";
 	do_action(act_clear_img);
+	std::cout << "tws_tree rebuild_tree1\n";
 	do_action(act_clear_tree);
+	std::cout << "tws_tree rebuild_tree2\n";
 	do_action(act_build_tree);
+	std::cout << "tws_tree rebuild_tree3\n";
       }
 
       if (action & act_rebuild_ntable) {
@@ -632,8 +640,11 @@ const uint32_t act_unlock_img        = 1 << 16;
       }
 
       if (action & act_build_ntable) {
+	std::cout << "build ntable\n";
 	check_img_eps();
+	std::cout << "check_img_eps \n";
 	find_all_neighbours();
+	std::cout << "find_all_ngbr \n";
       }
 
       if (action & act_rebuild_all) {

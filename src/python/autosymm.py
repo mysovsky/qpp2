@@ -26,7 +26,7 @@ def reduce_translations(G):
 class linear3d:
     dim = 0
 
-    def __init__(self,dim1,c1,n1=vector3d(0,0,1)):
+    def __init__(self,dim1,c1,n1=vector3(0,0,1)):
         self.dim = dim1
         self.c = c1
         self.n = n1/n1.norm()

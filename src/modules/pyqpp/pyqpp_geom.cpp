@@ -25,7 +25,7 @@ void py_geom_export(py::module m, const char * pyname) {
 	 py::arg("dim"), py::arg("__name") = "")
     //.def(py::init<qpp::periodic_cell<REAL>&, const STRING_EX&>(),
     //      py::arg("CELL"), py::arg("__name") = "")
-    .def("add_observer",    & qpp::geometry<REAL>::add_observer )
+    .def("add_observer",    & qpp::geometry<REAL>::add_observer,py::keep_alive<1, 2>())
     .def("remove_observer", & qpp::geometry<REAL>::remove_observer )
     .def("n_observers", & qpp::geometry<REAL>::n_observers )
     .def("build_types",     & qpp::geometry<REAL>::build_typetable)

@@ -43,6 +43,7 @@ void py_potentials_export (py::module m, const char * pyname) {
   qpp::buckingham_potential<REAL>::py_export(pp,(std::string("buckingham_") + pyname).c_str());
   qpp::buckingham4_potential<REAL>::py_export(pp,(std::string("buckingham4_") + pyname).c_str());
   qpp::morse_potential<REAL>::py_export(pp,(std::string("morse_") + pyname).c_str());
+  qpp::lennard_potential<REAL>::py_export(pp,(std::string("lennard_") + pyname).c_str());
   qpp::cutcoulomb_potential<REAL>::py_export(pp,(std::string("cutcoulomb_") + pyname).c_str());
   qpp::spring_potential<REAL>::py_export(pp,(std::string("spring_") + pyname).c_str());
   qpp::three_harmonic<REAL>::py_export(pp,(std::string("three_harm_") + pyname).c_str());

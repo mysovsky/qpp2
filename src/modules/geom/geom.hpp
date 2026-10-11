@@ -683,6 +683,7 @@ The supercell concept generalization for the geometry class looks like:
       if (it != observers.end())
 	return;
       observers.push_back(&d);
+      std::cout << "observer added" << &d << "\n";
     }
     /*
      void add_observer_byref ( DEP  &d) {
@@ -702,16 +703,18 @@ The supercell concept generalization for the geometry class looks like:
     }
     */
     void remove_observer (DEP &d) {
+      std::cout << "[DEBUG] remove_observer called for ptr: " << &d << "\n";
+      auto it = std::find(observers.begin(), observers.end(), &d);
+      //auto i = observers.begin();
 
-        auto i = observers.begin();
-
-        while(i != observers.end()) {
-            if (*i == &d) {
-                observers.erase(i);
-                break;
-              }
-            i++;
-          }
+	if (it!=observers.end()){
+	  //if (*i == &d) {
+                observers.erase(it);
+		std::cout << "[DEBUG] Observer successfully removed!\n";
+		// break;
+	}
+	else
+	  std::cout << "[DEBUG] Such observer no found!\n";
 
         if (observers.size()==0)
           has_observers = false;
@@ -763,21 +766,21 @@ The supercell concept generalization for the geometry class looks like:
       }
 
       inline void _erase (int at) {
-
+	/*
         if (has_observers)
           for (int j=0; j<observers.size(); j++)
             observers[j]->erased(at,before);
-
+	*/
         _atm.erase(_atm.begin()+at);
         _crd.erase(_crd.begin()+at);
         _shadow.erase(_shadow.begin()+at);
         //if (auto_update_types)
         //  _type_table.erase(_type_table.begin()+at);
-
+	/*
         if (has_observers)
           for (int j=0; j<observers.size(); j++)
             observers[j]->erased(at,after);
-
+	*/
       }
 
       inline void _insert (int at, const STRING_EX & a, const vector3<REAL> & r1) {
@@ -805,22 +808,35 @@ The supercell concept generalization for the geometry class looks like:
 
     inline void _change (int at, const STRING_EX & a1, const vector3<REAL> & r1) {
       //std::cout << "_change\n";
-      if (has_observers)
-	for (int i = 0; i < observers.size(); i++)
+      //std::cout << observers.size() << "\n";
+      //if (has_observers)
+      /*
+      if (observers.size()>0)
+	for (int i = 0; i < observers.size(); i++){
+	  // ДОБАВИТЬ ЭТО:
+	  std::cout << observers[i] << "\n";
+            if (observers[i] == nullptr) {
+                std::cerr << "CRITICAL: Observer pointer is NULL at index " << i << std::endl;
+                continue;
+            }
 	  observers[i]->changed(at, before, a1, r1);
-      //std::cout << "observers before done\n";
+	  }
+      std::cout << "observers before done\n";
+      */
       _crd[at] = r1;
       _atm[at] = a1;
       
       //if (auto_update_types && at < _type_table.size())
       //  _type_table[at] = define_type(a1);
       //std::cout << "atom changed\n";
-
+      /*
       if (has_observers)
 	for (int i = 0; i < observers.size(); i++)
 	  observers[i]->changed(at, after, a1, r1);
+      
       //std::cout << "observers after done\n";
-    }
+      */
+      }
 
   public:
     

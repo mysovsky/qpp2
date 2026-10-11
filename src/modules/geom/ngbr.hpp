@@ -343,6 +343,7 @@ namespace qpp {
 	if (ntp < 1)
 	  geom-> build_typetable();
 	//IndexError("Number of atomic types is zero. Maybe, you should initialize typetable?");
+	ntp = geom->typetable()->n_types();
 	_disttable = new REAL[ntp*ntp];
       }
 
@@ -352,6 +353,8 @@ namespace qpp {
           for (int j=0; j<=i; j++) {
               _disttable[ntp*i+j] = btbl->distance(geom->typetable()->atomic_type(i),geom->typetable()->atomic_type(j));
               _disttable[ntp*j+i] = btbl->distance(geom->typetable()->atomic_type(i),geom->typetable()->atomic_type(j));
+
+	      std::cout << i << " " << j << " " <<  _disttable[ntp*i+j] << "\n";
 
             }
       }
@@ -425,6 +428,7 @@ namespace qpp {
 	auto t1 = std::chrono::high_resolution_clock::now();
         bool ndef = true;
 
+	
         for (int i=0; i<geom->size(); i++){
             vector3<REAL> r = geom->pos(i);
             if (ndef){
@@ -438,21 +442,21 @@ namespace qpp {
                   Rmax(j) = r(j);
               }
           }
-        //std::cout <<  "Rmin = " << Rmin << " Rmax= " << Rmax << "\n";
+        std::cout <<  "Rmin = " << Rmin << " Rmax= " << Rmax << "\n";
 
-        if (DIM!=0){
+	// if (DIM!=0){
             //std::cout << "Extension of Rmin, Rmax\n";
             Rmin -= vector3<REAL>(1,1,1)*(grainsize+1e-5);
             Rmax += vector3<REAL>(1,1,1)*(grainsize+1e-5);
-          }
+	    //}
 
         ngrain = index::D(3);
         for (int i=0; i<3; i++)
           ngrain(i) = int( (Rmax(i)-Rmin(i))/grainsize ) + 1;
 
-        //std::cout << "grain setup finished\n" << "Rmin = " << Rmin
-        //<< " Rmax= " << Rmax << " gs= " << grainsize <<
-        //" ngrain = " << ngrain << "\n";
+        std::cout << "grain setup finished\n" << "Rmin = " << Rmin
+        << " Rmax= " << Rmax << " gs= " << grainsize <<
+        " ngrain = " << ngrain << "\n";
 	auto t2 = std::chrono::high_resolution_clock::now();
 	int t=std::chrono::duration_cast<std::chrono::milliseconds>(t2-t1).count();
 	std::cout << "Grain setup finished in "<< t << " msec\n";
@@ -480,14 +484,14 @@ namespace qpp {
 
         REAL opt_gs = optimal_grainsize();
 
-        //std::cout << "gs= " << grainsize << " opt_gs= " << opt_gs << "\n";
+        std::cout << "gs= " << grainsize << " opt_gs= " << opt_gs << "\n";
 
         if (auto_grainsize && grainsize < opt_gs ){
             grainsize = opt_gs;
             for (int i=0; i<3; i++)
               ngrain(i) = int( (Rmax(i)-Rmin(i))/grainsize ) + 1;
           }
-	//std::cout << "leaving grain setup\n";
+	std::cout << "leaving grain setup\n";
 
       }
 
@@ -506,40 +510,46 @@ namespace qpp {
       inline std::vector<index> & grain(const index & I){return grains[gidx(I)];}
 
       inline index igrain(const index & at){
+	std::cout << "igrain:"<< at << "\n";
         vector3<REAL> r = geom->r(at);
-        index I = index::D(3);
-	//std::cout << "igrain "<< I<< "\n";
-        for (int j=0; j<3; j++)
+        index I = index({0,0,0});
+	std::cout << "igrain "<< I<< "\n";
+        for (int j=0; j<3; j++){
+	  std::cout << "igrain "<< I<< "\n";
           I(j) = std::floor( (r(j)-Rmin(j))/grainsize );
-	//std::cout << "igrain "<< I<< "\n";
+	}
+	std::cout << "igrain "<< I<< "\n";
         return I;
       }
 
-      inline void to_grain(const index & at){
-        index I=igrain(at);
-	//std::cout << "to_grain"<< I<< "\n";
-        if ( I(0)>=0 && I(0)<ngrain(0) && I(1)>=0 &&
-             I(1)<ngrain(1) && I(2)>=0 && I(2)<ngrain(2) )
-          grain(I).push_back(at);
+
+    inline void to_grain(const index & at){
+      index I=igrain(at);
+      for (int j=0; j<3; j++) {
+        if (I(j) >= ngrain(j)) I(j) = ngrain(j) - 1;
+        if (I(j) < 0) I(j) = 0;
       }
+      grain(I).push_back(at);
+    }
 
       void graining(){
         for (int i=0; i<grains.size(); i++)
           grains[i].clear();
         grains.clear();
         grains.resize(ngrain(0)*ngrain(1)*ngrain(2));
-	//std::cout << "graining middle\n";
+	std::cout << "graining middle\n";
 
         for (int at=0; at<geom->nat(); at++)
           if (! geom->shadow(at) )
             for ( iterator I(geom->cell->begin(),geom->cell->end()); !I.end(); I++){
-	      //std::cout << I.print() << " " << I.DIM <<" at="<< at<< "\n";
-	      //std::cout << index({at}).cat(I)<< "\n";
+	      std::cout << I << " ";
+	      std::cout << igrain(index({at}).cat(I)) << " " << " at="<< at<< "\n";
+	      std::cout << index({at}).cat(I)<< "\n";
               to_grain(index({at}).cat(I));
 	    }
         //      debug
         
-	//std::cout << "graining finished\n";
+	std::cout << "graining finished\n";
       /*
       for (iterator I({0,0,0}, ngrain-index({1,1,1})); !I.end(); I++)
         {
@@ -568,20 +578,27 @@ namespace qpp {
         btbl = &t;
         geom = & g;
         DIM = geom -> DIM();
+	if (geom->_typetable==nullptr)
+	  geom->build_typetable();
         //_disttable.clear();
         build_disttable();
+	for (int i=0; i< geom->typetable()->n_types(); i++)
+	  for (int j=0; j< geom->typetable()->n_types(); j++)
+	    std::cout << "disttable: "<< i << " " << j << " " << distance(i,j) << "\n";
         reference_mode = false;
         transl_mode = true;
 	nparr = globals::ncores;
         auto_grainsize = true;
         auto_update = false;
-	if (geom->_typetable==nullptr)
-	  geom->build_typetable();
       }
 
       ~neighbours_table() {
         //        if (_disttable != nullptr)
         //          delete [] _disttable;
+	if (geom != nullptr && auto_update) {
+	  // Обязательно удаляем себя из списка наблюдателей геометрии!
+	  geom->remove_observer(*this); 
+	}     
         delete [] _disttable;
       }
 
@@ -614,6 +631,17 @@ namespace qpp {
 	std::vector<int> atypes(geom-> nat());
 	for (int i=0; i<geom-> nat(); i++ )
 	  atypes[i] = geom->typetable()->type(i);
+
+
+	//debug
+	int ntp = geom->typetable()->n_atom_types();
+	std::cout << "n_types " << ntp << "\n";
+	for (int t1=0; t1<ntp; t1++)
+	  std::cout << t1 << " " << geom->typetable()->atomic_type(t1) << " " << atypes[t1] <<"\n";
+
+	for (int t1=0; t1<ntp; t1++)
+	  for (int t2=0; t2<ntp; t2++)
+	    std::cout << t1 << " " << t2 << " " << distance(atypes[t1],atypes[t2]) << "\n";
 	
         index dirray[14];
         int n=0;
@@ -629,7 +657,7 @@ namespace qpp {
       for (const index & DI : dirray)
         std::cout << DI;
       std::cout << "\n";
-      */
+	*/
 
 
         //index shift1 = {1,1,1}, shift2={2,2,2};
@@ -659,31 +687,31 @@ namespace qpp {
                        J(2)<0 || J(2)>=ngrain(2))
                     continue;
                   int g2 = gidx(J);
-
+		  /*
                   if (++nprint == Nprint){
                       nprint =0;
-                      //std::cout << I << " = " << g1 << " + " <<
-                      //DI << " = " << J << " = " << g2 << " grains.size= "
-                      //<< grains.size() << "\n";
-                    }
-
+                      std::cout << I << " = " << g1 << " + " <<
+                      DI << " = " << J << " = " << g2 << " grains.size= "
+                      << grains.size() << "\n";
+s                    }
+		  */
                   for (int c2 = 0; c2 < grains[g2].size(); c2++)
                     for (int c1 = 0; c1 < ( g1==g2? c2 : grains[g1].size()); c1++){
 		      t0 = std::chrono::high_resolution_clock::now();
                         index at1 = grains[g1][c1];
                         index at2 = grains[g2][c2];
                         REAL r = (geom->pos(at1) - geom->pos(at2)).norm();
-
+			
                         /*
-                      if (at1==31|| at2==31)
+			if (at1(0)==274 || at2(0)==274)
                         {
                           std::cout << "at1 = " << at1 << " grain " << I <<
  " at2= "<< at2 << " grain " << J <<  " DI =" << DI <<"\n";
-                          std::cout << "type1= " << geom->type(at1) <<
-  " type2= " << geom->type(at2) << " d= "
-<< distance(geom->type(at1), geom->type(at2)) << " r= " << r << "\n";
+			  //type1= " << geom->type(at1) <<
+			  //  " type2= " << geom->type(at2) << " d= "
+			  std::cout << distance(atypes[at1], atypes[at2]) << " r= " << r << "\n";
                         }
-                      */
+			*/
 			t1 = std::chrono::high_resolution_clock::now();
                         if ( r <= distance(atypes[at1], atypes[at2])){
                             if ( at1.tail(1) == index::D(DIM).all(0) ){
@@ -696,11 +724,11 @@ namespace qpp {
                               */
                                 _add_ngbr(at2,at);
 
-                                /*
+				/*  
                               if (at1==31 || at1==41)
                                 std:: cout << "added:" << int(at1) <<
                                 at2 << " added " << int(at2) << at << "\n";
-                              */
+				*/
 
                               }
                             else if ( at2.tail(1) == index::D(DIM).all(0) ){
