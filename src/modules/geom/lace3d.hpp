@@ -438,6 +438,7 @@ matrix3<VALTYPE> gen_matrix3(vector3<VALTYPE> v1, vector3<VALTYPE> v2, vector3<V
   retm.row(0) = v1;
   retm.row(1) = v2;
   retm.row(2) = v3;
+  return retm;
 }
 
 template<class VALTYPE>

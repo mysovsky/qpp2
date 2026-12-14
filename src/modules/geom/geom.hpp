@@ -1,6 +1,9 @@
 #ifndef QPP_GEOM_H
 #define QPP_GEOM_H
 
+#include <memory>
+#include <stdexcept>
+#include <utility>
 #if defined(PY_EXPORT) || defined(QPPCAD_PY_EXPORT)
 #pragma push_macro("slots")
 #undef slots
@@ -33,7 +36,7 @@ namespace qpp {
   //--------------------------------------------------------------//
 
   /*!
-
+geometry(const geometry<REAL> &g)
 The supercell concept generalization for the geometry class looks like:
     template< int DIM, class REAL>
     class CELL{
@@ -158,6 +161,17 @@ The supercell concept generalization for the geometry class looks like:
       auto_update=u;
     }
 
+    void copy_state_from(const geometry_type_table<REAL> &other) { //<- KMA: Added for my observers
+      if (this == &other) return;
+      _atm_types = other._atm_types;
+      _type_table = other._type_table;
+      _symm_rad  = other._symm_rad;
+
+      auto_symmetrize           = other.auto_symmetrize;
+      default_symmetrize_radius = other.default_symmetrize_radius;
+      auto_update               = other.auto_update;
+    }
+
     geometry_type_table(geometry<REAL>& g, bool aupd = false):geom(g){      
       set_auto_update(aupd);
       auto_symmetrize = false;
@@ -248,10 +262,16 @@ The supercell concept generalization for the geometry class looks like:
     // also very close to its image)
 
     REAL symmetrize_radius (int t) const {
+      //KMA: Invariant check
+      #ifndef NDEBUG
+        assert(_symm_rad.size() == _atm_types.size()
+               && "_symm_rad invariant violated");
+      #endif
+
       if (t<0)
-	t+= _atm_types.size();
+	      t+= _atm_types.size();
       if (t<0|| t>= _atm_types.size())
-	IndexError("atomic type out of range");
+	      IndexError("atomic type out of range");
       return _symm_rad[t];
     }
 
@@ -331,7 +351,7 @@ The supercell concept generalization for the geometry class looks like:
       
       if (!auto_update || ba == before) return;
       _type_table.push_back(define_type(at));
-      _symm_rad.push_back(default_symmetrize_radius);
+      //_symm_rad.push_back(default_symmetrize_radius); KMA: Why?
     }
     
     virtual void inserted (int i, before_after ba,
@@ -339,12 +359,24 @@ The supercell concept generalization for the geometry class looks like:
       
       if (!auto_update || ba == before) return;
       _type_table.insert(_type_table.begin()+i,define_type(at));
-      _symm_rad.insert(_symm_rad.begin()+i,default_symmetrize_radius);
+      //_symm_rad.insert(_symm_rad.begin()+i,default_symmetrize_radius); KMA: Why?
     }
     
-    virtual void changed (int at, before_after,
-			  const STRING_EX &, const vector3<REAL> &){}
-    virtual void erased (int at, before_after){}
+    //KMA: Added for observes (before functions were empty)
+    virtual void changed (int at, before_after ba,
+			  const STRING_EX &at_sym, const vector3<REAL> &) override {
+      if (!auto_update || ba == before) return;
+      if (at < static_cast<int>(_type_table.size()))
+        _type_table[at] = define_type(at_sym);
+    }
+
+    //KMA: Added for observes (before functions were empty)
+    virtual void erased (int at, before_after ba) override {
+      if (!auto_update || ba == before) return; 
+      if (at < static_cast<int>(_type_table.size()))
+        _type_table.erase(_type_table.begin() + at);
+    }
+
     virtual void shaded (int at, before_after, bool){}
     virtual void reordered (const std::vector<int> &, before_after) {}
     
@@ -514,10 +546,16 @@ The supercell concept generalization for the geometry class looks like:
     /// \return
     inline vector3<REAL> r_frac (int at, const index & I) const {
 
+      //KMA: Fixed wrong code (As i think)
+      vector3<REAL> r1 = _crd[at];
+      if (!frac) r1 = cell->cart2frac(r1);
+      return cell->transform(r1, I);
+
+      /*ASM
       vector3<REAL> r1 = _crd[at];
       r1 = cell.cart2frac(r1);
       return cell.transform(r1, I);
-      
+      */
     }
 
       /// \brief r_frac
@@ -525,11 +563,14 @@ The supercell concept generalization for the geometry class looks like:
       /// \param I
       /// \return
       inline vector3<REAL> r_frac (int at) const {
+        //KMA: Just delegate work so no dub work
+        return r_frac(at, index::D(DIM()).all(0));
 
+        /* ASM
         vector3<REAL> r1 = _crd[at];
         r1 = cell.cart2frac(r1);
         return cell.transform(r1, index::D(DIM()).all(0));
-
+        */
       }
 
 
@@ -570,15 +611,30 @@ The supercell concept generalization for the geometry class looks like:
 
     void build_typetable()
     {
+      //KMA: No double call leaving old observer
+      if (_typetable) remove_observer(*_typetable);
+      _typetable = std::make_shared<geometry_type_table<REAL>>(*this);
+      _typetable->build();
+      add_observer(*_typetable);
+
+      /* ASM
       _typetable  = std::make_shared<geometry_type_table<REAL>>(geometry_type_table<REAL>(*this));
       _typetable->build();
       add_observer(*_typetable.get());
+      */
     }
 
-    void set_typetable(std::shared_ptr<geometry_type_table<REAL>> tt){
+    void set_typetable(std::shared_ptr<geometry_type_table<REAL>> tt) {
+      //KMA: no nullptr deref on empty _typetable
+      if (_typetable) remove_observer(*_typetable);
+      _typetable = std::move(tt);
+      if (_typetable) add_observer(*_typetable);
+
+      /* ASM
       remove_observer(*_typetable.get());
       _typetable = tt;
       add_observer(*_typetable.get());
+      */
     }
 
 
@@ -632,7 +688,20 @@ The supercell concept generalization for the geometry class looks like:
 
       }
 
-    geometry (const geometry<REAL> & g) :
+    geometry (const geometry<REAL> & g) : cell(g.cell), _atm(g._atm), _crd(g._crd), _shadow(g._shadow) {
+      //KMA Implementation
+      init_default();
+      frac = g.frac;
+      name = g.name;
+      tol_geom = cell->tol_transl;
+
+      if (g._typetable) {
+        _typetable = std::make_shared<geometry_type_table<REAL>>(*this);
+        _typetable->copy_state_from(*g._typetable);
+        add_observer(*_typetable);
+      }
+
+      /* ASM Implementation
       cell(g.cell), _atm(g._atm), _crd(g._crd),
       _shadow(g._shadow), _typetable(g._typetable),
       observers(g.observers) {
@@ -645,15 +714,15 @@ The supercell concept generalization for the geometry class looks like:
       //auto_update_types = g.auto_pdate_types;
       frac = g.frac;
       if (_typetable !=nullptr)
-	{
-	  _typetable->auto_symmetrize = g._typetable->auto_symmetrize;	 
-	  _typetable->default_symmetrize_radius = g._typetable->default_symmetrize_radius;
-	}
+      {
+        _typetable->auto_symmetrize = g._typetable->auto_symmetrize;	 
+        _typetable->default_symmetrize_radius = g._typetable->default_symmetrize_radius;
+      }
       tol_geom = cell->tol_transl;
       
       // observers
       has_observers = g.has_observers;
-      
+      */
       
     }
     
@@ -677,14 +746,12 @@ The supercell concept generalization for the geometry class looks like:
       // ----------------------- Managing observers -----------------------   
     
     void add_observer (DEP  &d) {
-
       has_observers = true;
       auto it = std::find(observers.begin(), observers.end(), &d);
-      if (it != observers.end())
-	return;
+      if (it != observers.end()) return;
       observers.push_back(&d);
-      std::cout << "observer added" << &d << "\n";
     }
+
     /*
      void add_observer_byref ( DEP  &d) {
        std::shared_ptr<DEP> p(&d, [](DEP *x){});
@@ -702,44 +769,76 @@ The supercell concept generalization for the geometry class looks like:
 	}
     }
     */
-    void remove_observer (DEP &d) {
-      std::cout << "[DEBUG] remove_observer called for ptr: " << &d << "\n";
-      auto it = std::find(observers.begin(), observers.end(), &d);
-      //auto i = observers.begin();
 
-	if (it!=observers.end()){
-	  //if (*i == &d) {
-                observers.erase(it);
-		std::cout << "[DEBUG] Observer successfully removed!\n";
-		// break;
-	}
-	else
-	  std::cout << "[DEBUG] Such observer no found!\n";
+  void remove_observer (DEP &d) {
+    auto it = std::find(observers.begin(), observers.end(), &d);
+    if (it != observers.end())
+      observers.erase(it);
+    if (observers.empty())
+      has_observers = false;
+  }
 
-        if (observers.size()==0)
-          has_observers = false;
-      }
+  DEP* get_observer(int i){
+    return observers[i];
+  }
 
-    DEP* get_observer(int i){
-      return observers[i];
-    }
-
-    int n_observers()const{return observers.size();}
-    
-    void  set_observer(int i, DEP* const &d){
-      observers[i] = d;
-    }
+  int n_observers()const{return observers.size();}
+  
+  void set_observer(int i, DEP* const &d){
+    //KMA: Added bounds-check and nullptr check
+    if (i < 0) i += observers.size();
+    if (i < 0 || i >= static_cast<int>(observers.size()))
+      IndexError("geometry::set_observer: index out of range");
+    if (!d) throw std::invalid_argument("nullptr observer!");
+    observers[i] = d;
+  }
 
 #if defined(PY_EXPORT) || defined(QPPCAD_PY_EXPORT)    
-    py_indexed_property<SELF,DEP*,int, &SELF::get_observer, &SELF::set_observer> py_observer;
-
+  py_indexed_property<SELF,DEP*,int, &SELF::get_observer, &SELF::set_observer> py_observer;
 #endif
       // ----------------------- Manipulations with atoms -----------------------
 
     protected:
 
-      inline void _add (const STRING_EX & a, const vector3<REAL> & r1) {
+      //KMA: Generic helper for freezing observers and call callback for each one.
+      //     Difference between 'before' and 'after', 'changed' and 'erased' push into lamda
+      static constexpr std::size_t OBS_INLINE_CAP = 8;
+      template <typename F>
+      void notify_all(F &&f) {
+        const std::size_t n = observers.size();
+        if (n == 0) return;
 
+        if (n <= OBS_INLINE_CAP) {
+          DEP *buf[OBS_INLINE_CAP];
+          std::copy_n(observers.data(), n, buf);
+          for (std::size_t i = 0; i < n; ++i)
+            if (buf[i]) f(buf[i]);
+        } else {
+          const auto snapshot = observers;
+          for (DEP *o : snapshot)
+            if (o) f(o);
+        }
+      } 
+
+      inline void _add (const STRING_EX & a, const vector3<REAL> & r1) {
+        //KMA: Now uses lamda
+        vector3<REAL> r2 = r1;
+        if (_typetable != nullptr && _typetable->auto_symmetrize) {
+          REAL rad = _typetable->symmetrize_radius_by_label(a);
+          r2 = cell->symmetrize(r1, rad);
+        }
+
+        if (has_observers)
+          notify_all([&](DEP *o){ o->added(before, a, r2); });
+
+        _atm.push_back(a);
+        _crd.push_back(r2);
+        _shadow.push_back(false);
+
+        if (has_observers)
+          notify_all([&](DEP *o){ o->added(after, a, r2); });
+
+        /* ASM
         //std::cerr << "geometry::add entry\n";
 
         vector3<REAL> r2 = r1;
@@ -762,51 +861,26 @@ The supercell concept generalization for the geometry class looks like:
         if (has_observers)
           for (int i=0; i<observers.size(); i++)
             observers[i]->added(after, a, r2);
-
-      }
-
-      inline void _erase (int at) {
-	/*
-        if (has_observers)
-          for (int j=0; j<observers.size(); j++)
-            observers[j]->erased(at,before);
-	*/
-        _atm.erase(_atm.begin()+at);
-        _crd.erase(_crd.begin()+at);
-        _shadow.erase(_shadow.begin()+at);
-        //if (auto_update_types)
-        //  _type_table.erase(_type_table.begin()+at);
-	/*
-        if (has_observers)
-          for (int j=0; j<observers.size(); j++)
-            observers[j]->erased(at,after);
-	*/
-      }
-
-      inline void _insert (int at, const STRING_EX & a, const vector3<REAL> & r1) {
-
-        vector3<REAL> r2 = r1;
-        if (_typetable!=nullptr && _typetable->auto_symmetrize)
-          r2 = cell->symmetrize(r1,_typetable->symmetrize_radius_by_label(a));
-
-        if (has_observers)
-          for (int j=0; j<observers.size(); j++)
-            observers[j]->inserted(at,before, a, r2);
-
-        _atm.insert(_atm.begin()+at,a);
-        _crd.insert(_crd.begin()+at,r2);
-        _shadow.insert(_shadow.begin()+at,false);
-
-	// if (auto_update_types)
-        //  _type_table.insert(_type_table.begin()+at,define_type(a));
-
-        if (has_observers)
-          for (int j=0; j<observers.size(); j++)
-            observers[j]->inserted(at,after, a, r2);
-
+        */
       }
 
     inline void _change (int at, const STRING_EX & a1, const vector3<REAL> & r1) {
+      //KMA Implementation (with lamda)
+      if (at < 0) at += nat();
+      if (at < 0 || at >= nat()) IndexError("geometry::change: index out of range");
+      if (!has_observers) { _atm[at] = a1; _crd[at] = r1; return; }
+
+      const STRING_EX     old_a = _atm[at];
+      const vector3<REAL> old_r = _crd[at];
+
+      notify_all([&](DEP *o){ o->changed(at, before, old_a, old_r); });
+
+      _atm[at] = a1;
+      _crd[at] = r1;
+
+      notify_all([&](DEP *o){ o->changed(at, after, a1, r1); });
+
+      //ASM Implementation
       //std::cout << "_change\n";
       //std::cout << observers.size() << "\n";
       //if (has_observers)
@@ -823,8 +897,8 @@ The supercell concept generalization for the geometry class looks like:
 	  }
       std::cout << "observers before done\n";
       */
-      _crd[at] = r1;
-      _atm[at] = a1;
+      //_crd[at] = r1;
+      //_atm[at] = a1;
       
       //if (auto_update_types && at < _type_table.size())
       //  _type_table[at] = define_type(a1);
@@ -835,8 +909,84 @@ The supercell concept generalization for the geometry class looks like:
 	  observers[i]->changed(at, after, a1, r1);
       
       //std::cout << "observers after done\n";
-      */
-      }
+      */ 
+    }
+
+
+  inline void _erase (int at) {
+    //KMA Implementation(with lamda)
+    if (at < 0) at += nat();
+    if (at < 0 || at >= nat()) IndexError("geometry::erase: index out of range");
+
+    if (has_observers)
+      notify_all([&](DEP *o){ o->erased(at, before); });
+
+    _atm.erase(_atm.begin() + at);
+    _crd.erase(_crd.begin() + at);
+    _shadow.erase(_shadow.begin() + at);
+
+    if (has_observers)
+      notify_all([&](DEP *o){ o->erased(at, after); });
+
+	/* ASM Implementation
+        if (has_observers)
+          for (int j=0; j<observers.size(); j++)
+            observers[j]->erased(at,before);
+	
+        _atm.erase(_atm.begin()+at);
+        _crd.erase(_crd.begin()+at);
+        _shadow.erase(_shadow.begin()+at);
+        //if (auto_update_types)
+        //  _type_table.erase(_type_table.begin()+at);
+	
+        if (has_observers)
+          for (int j=0; j<observers.size(); j++)
+            observers[j]->erased(at,after);
+	*/
+  }
+
+  inline void _insert (int at, const STRING_EX & a, const vector3<REAL> & r1) {
+
+    if (at < 0) at += nat();
+    if (at < 0 || at > nat()) IndexError("geometry::insert: index out of range");
+
+    vector3<REAL> r2 = r1;
+    if (_typetable != nullptr && _typetable->auto_symmetrize)
+      r2 = cell->symmetrize(r1, _typetable->symmetrize_radius_by_label(a));
+
+    if (has_observers)
+      notify_all([&](DEP *o) { o->inserted(at, before, a, r2); });
+
+    _atm.insert(_atm.begin() + at, a);
+    _crd.insert(_crd.begin() + at, r2);
+    _shadow.insert(_shadow.begin() + at, false);
+
+    if (has_observers)
+      notify_all([&](DEP *o){ o->inserted(at, after, a, r2); });
+
+    /* ASM
+    vector3<REAL> r2 = r1;
+    if (_typetable!=nullptr && _typetable->auto_symmetrize)
+      r2 = cell->symmetrize(r1,_typetable->symmetrize_radius_by_label(a));
+
+    if (has_observers)
+      for (int j=0; j<observers.size(); j++)
+        observers[j]->inserted(at,before, a, r2);
+
+    _atm.insert(_atm.begin()+at,a);
+    _crd.insert(_crd.begin()+at,r2);
+    _shadow.insert(_shadow.begin()+at,false);
+
+    // if (auto_update_types)
+    //  _type_table.insert(_type_table.begin()+at,define_type(a));
+
+    if (has_observers)
+      for (int j=0; j<observers.size(); j++)
+        observers[j]->inserted(at,after, a, r2);
+    */
+  }
+
+
 
   public:
     
@@ -858,58 +1008,84 @@ The supercell concept generalization for the geometry class looks like:
     void erase(std::vector<int>  ats){
       std::sort(ats.begin(), ats.end(), std::greater<int>());
       for (int at:ats)
-	erase(at);
+	    erase(at);
     }
     
     inline void shadow (int at, bool sh) {
-      
+      //KMA: Now using lamda 
+      if (at < 0) at += nat();
+      if (at < 0 || at >= nat()) IndexError("geometry::shadow: index out of range");
+
+      if (has_observers)
+        notify_all([&](DEP *o){ o->shaded(at, before, sh); });
+
+      _shadow[at] = sh;
+
+      if(has_observers)
+        notify_all([&](DEP *o){ o->shaded(at, after, sh); });
+
+      /* ASM
       for (int i=0; i<observers.size(); i++)
 	observers[i]->shaded(at, before, sh);
       _shadow[at] = sh;
       for (int i=0; i<observers.size(); i++)
 	observers[i]->shaded(at, after, sh);
-      
+      */
     }
 
     virtual void change (int at, const STRING_EX & a1, const vector3<REAL> & r1)
     { _change(at,a1,r1); }
     
-    virtual void change_pos (int at, const vector3<REAL> & r1)
-    { _change(at, _atm[at], r1); }
+    virtual void change_pos (int at, const vector3<REAL> & r1) { 
+      if (at < 0) at += nat();
+      if (at < 0 || at >= nat()) IndexError("geometry::change_pos: index out of range");
+      _change(at, _atm[at], r1);
+    }
     
     void replace(const STRING_EX& at1, const STRING_EX& at2,
 		 const std::function<bool(const geometry<REAL> &, int)> & where){
     for (int i=0; i< nat(); i++)
       if (atom(i)==at1 && where(*this,i))
-	change(i,at2,coord(i));
+	      change(i,at2,coord(i));
     }
     
-      virtual void reorder (const std::vector<int> & ord) {
+    virtual void reorder (const std::vector<int> & ord) {
+      //KMA: Added checks
+      if (ord.size() != static_cast<std::size_t>(size()))
+        IndexError("geometry::reorder: permutation size must equal geometry size");
 
-        for (int i=0; i<observers.size(); i++)
-          observers[i]->reordered(ord, before);
-        // fixme - might be inefficient for large molecules
+      for (int v : ord)
+        if (v < 0 || v >= size())
+          IndexError("geometry::reorder: permutation index out of range");
 
-        std::vector<STRING_EX> __atm(_atm);
-        std::vector<vector3<REAL> > __crd(_crd);
-        std::vector<Bool> __shadow(_shadow);
+      if (has_observers) //KMA: Added lamda
+        notify_all([&](DEP *o){ o->reordered(ord, before); });      
 
-        //bool reorder_types = (_type_table.size() == size());
+      // fixme - might be inefficient for large molecules
+      std::vector<STRING_EX> __atm(_atm);
+      std::vector<vector3<REAL> > __crd(_crd);
+      std::vector<Bool> __shadow(_shadow);
 
-        for (int i=0; i<size(); i++) {
+      //bool reorder_types = (_type_table.size() == size());
 
-            _atm[i] = __atm[ord[i]];
-            _crd[i] = __crd[ord[i]];
-            _shadow[i] = __shadow[ord[i]];
+      for (int i=0; i<size(); i++) {
 
-          }
-	if (_typetable)
-	  _typetable->reorder_types(ord);
-
-        for (int i=0; i<observers.size(); i++)
-          observers[i]->reordered(ord, after);
+        _atm[i] = __atm[ord[i]];
+        _crd[i] = __crd[ord[i]];
+        _shadow[i] = __shadow[ord[i]];
 
       }
+      if (_typetable)
+        _typetable->reorder_types(ord);
+
+      if (has_observers) //KMA: Added lamda
+        notify_all([&](DEP *o){ o->reordered(ord, after); });
+      
+      //Old:
+      //for (int i=0; i<observers.size(); i++)
+      //  observers[i]->reordered(ord, after);
+
+    }
 
       void sort (const std::function<REAL(const geometry<REAL> &, int)> & key) {
 
@@ -1382,7 +1558,7 @@ The supercell concept generalization for the geometry class looks like:
       using geometry_observer<REAL>::geometry_observer;
       void added (before_after s, const STRING_EX & a, const vector3<REAL> & v)
       override {
-        PYBIND11_OVERLOAD_PURE(
+        PYBIND11_OVERLOAD(
               void,
               geometry_observer<REAL>,
               added,
@@ -1392,7 +1568,7 @@ The supercell concept generalization for the geometry class looks like:
       void inserted (int at, before_after s, const STRING_EX & a,
                      const vector3<REAL> & v)
       override {
-        PYBIND11_OVERLOAD_PURE(
+        PYBIND11_OVERLOAD(
               void,
               geometry_observer<REAL>,
               inserted,
@@ -1402,7 +1578,7 @@ The supercell concept generalization for the geometry class looks like:
       void changed (int at, before_after s, const STRING_EX & a,
                     const vector3<REAL> & v)
       override {
-        PYBIND11_OVERLOAD_PURE(
+        PYBIND11_OVERLOAD(
               void,
               geometry_observer<REAL>,
               changed,
@@ -1411,7 +1587,7 @@ The supercell concept generalization for the geometry class looks like:
 
       void erased (int at, before_after s)
       override {
-        PYBIND11_OVERLOAD_PURE(
+        PYBIND11_OVERLOAD(
               void,
               geometry_observer<REAL>,
               erased,
@@ -1420,7 +1596,7 @@ The supercell concept generalization for the geometry class looks like:
 
       void shaded (int at, before_after s, bool h)
       override {
-        PYBIND11_OVERLOAD_PURE(
+        PYBIND11_OVERLOAD(
               void,
               geometry_observer<REAL>,
               shaded,
@@ -1429,7 +1605,7 @@ The supercell concept generalization for the geometry class looks like:
 
       void reordered (const std::vector<int> & ord, before_after s)
       override {
-        PYBIND11_OVERLOAD_PURE(
+        PYBIND11_OVERLOAD(
               void,
               geometry_observer<REAL>,
               reordered,
