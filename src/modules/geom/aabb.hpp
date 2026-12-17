@@ -54,22 +54,22 @@ struct aabb_3d_t {
 
   /// \brief center
   /// \return
-  vector3<REAL> center() {
+  vector3<REAL> center() const {
     return (max+min)*0.5;
   }
 
-  vector3<REAL> diagonal() {
+  vector3<REAL> diagonal() const {
     return max - min;
   }
 
-  vector3<REAL> diagonal_inverted() {
+  vector3<REAL> diagonal_inverted() const {
     return min - max;
   }
 
   /// \brief squared_dist_point
   /// \param point
   /// \return
-  REAL squared_dist_point(const vector3<REAL> point) {
+  REAL squared_dist_point(const vector3<REAL> point) const {
     REAL sq = 0.0;
     for(int i = 0; i < DIM_RECT; i++)
       sq += squared_dist_point_check( point[i], min[i], max[i] );
@@ -80,11 +80,11 @@ struct aabb_3d_t {
   /// \param fSphRad
   /// \param vSphCnt
   /// \return
-  bool test_sphere(const REAL sph_r, const vector3<REAL> sph_cnt) {
+  bool test_sphere(const REAL sph_r, const vector3<REAL> sph_cnt) const {
     return squared_dist_point(sph_cnt) <= (sph_r * sph_r);
   }
 
-  bool test_point(const vector3<REAL> test_point) {
+  bool test_point(const vector3<REAL> test_point) const {
     for(int i = 0; i < DIM_RECT; i++)
       if (min[i] > test_point[i])
         return false;
@@ -136,7 +136,7 @@ struct aabb_3d_t {
 
   /// \brief volume
   /// \return
-  REAL volume() {
+  REAL volume() const {
     REAL ret = 1.0;
     for (uint8_t i = 0 ; i < DIM_RECT; i++)
       ret *= (max[i] - min[i]);
