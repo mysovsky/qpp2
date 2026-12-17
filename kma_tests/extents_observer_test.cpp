@@ -10,6 +10,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <random>
 #include <vector>
 
 #include <geom/geom.hpp>
@@ -389,6 +390,56 @@ void test_extents_erase_all_becomes_empty() {
   std::printf("[OK] test_extents_erase_all_becomes_empty\n");
 }
 
+// 19. Random ops: cached AABB must always match fresh recompute
+void test_extents_random_ops_consistency() {
+  qpp::geometry<double> g(0);
+  qpp::extents_observer_t<double> obs(g);
+  std::mt19937 rng(0xC0FFEE);
+  std::uniform_real_distribution<double> coord(-20.0, 20.0);
+  std::uniform_int_distribution<int> op_dist(0, 5);
+
+  for (int step = 0; step < 500; ++step) {
+    const int nat = g.nat();
+    int op = op_dist(rng);
+    if (op == 0 || nat == 0)
+      g.add("H", coord(rng), coord(rng), coord(rng));
+    else if (op == 1 && nat > 0)
+      g.erase(static_cast<int>(rng() % nat));
+    else if (op == 2 && nat > 0)
+      g.change_pos(static_cast<int>(rng() % nat),
+                   {coord(rng), coord(rng), coord(rng)});
+    else if (op == 3 && nat > 0) {
+      int at = static_cast<int>(rng() % nat);
+      g.shadow(at, !g.shadow(at));
+    } else if (op == 4)
+      g.insert(static_cast<int>(rng() % (nat + 1)), "H",
+               coord(rng), coord(rng), coord(rng));
+    else
+      obs.mark_dirty();
+
+    const auto cached_min = obs.get_aabb().min;
+    const auto cached_max = obs.get_aabb().max;
+    obs.mark_dirty();
+    const auto fresh_min = obs.get_aabb().min;
+    const auto fresh_max = obs.get_aabb().max;
+
+    if (!cached_min.isApprox(fresh_min, 1e-9) ||
+        !cached_max.isApprox(fresh_max, 1e-9)) {
+      std::fprintf(stderr,
+        "step=%d op=%d nat=%d\n"
+        "  cached=(%f,%f,%f)-(%f,%f,%f)\n"
+        "  fresh =(%f,%f,%f)-(%f,%f,%f)\n",
+        step, op, nat,
+        cached_min[0], cached_min[1], cached_min[2],
+        cached_max[0], cached_max[1], cached_max[2],
+        fresh_min[0],  fresh_min[1],  fresh_min[2],
+        fresh_max[0],  fresh_max[1],  fresh_max[2]);
+      std::exit(1);
+    }
+  }
+  std::printf("[OK] test_extents_random_ops_consistency\n");
+}
+
 } // namespace
 
 int main() {
@@ -412,7 +463,8 @@ int main() {
   test_extents_rebind();
   test_extents_rebind_same_noop();
   test_extents_erase_all_becomes_empty();
+  test_extents_random_ops_consistency();
 
-  std::printf("\n=== All %d extents tests PASSED ===\n", 18);
+  std::printf("\n=== All %d extents tests PASSED ===\n", 19);
   return 0;
 }
