@@ -39,7 +39,7 @@ struct aabb_3d_t {
   /// \param bmin
   /// \param bmax
   /// \return
-  REAL squared_dist_point_check(const REAL pn, const REAL bmin, const REAL bmax) {
+  REAL squared_dist_point_check(const REAL pn, const REAL bmin, const REAL bmax) const {
     REAL out = 0; REAL v = pn;
     if ( v < bmin ) {
       REAL val = (bmin - v);
